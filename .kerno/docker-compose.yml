@@ -1,0 +1,75 @@
+services:
+  postgres:
+    image: "postgres:16-alpine"
+    pull_policy: missing
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+        reservations:
+          memory: 128M
+    environment:
+      - "POSTGRES_USER=nocodb_user"
+      - "POSTGRES_PASSWORD=nocodb_password"
+      - "POSTGRES_DB=nocodb_db"
+    ports:
+      - "5432"
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "pg_isready -U nocodb_user -d nocodb_db"
+      interval: "3s"
+      timeout: "5s"
+      retries: "10"
+    tmpfs:
+      - /var/lib/postgresql/data
+    labels:
+      - external-url=postgresql://localhost:{{PORT}}/nocodb_db?user=nocodb_user&password=nocodb_password
+
+  redis:
+    image: redis:8.4.0-alpine
+    pull_policy: missing
+    ports:
+      - "6379"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+        reservations:
+          memory: 64M
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 3s
+      timeout: 5s
+      retries: 10
+    tmpfs:
+      - /data
+    labels:
+      - external-url=redis://localhost:{{PORT}}
+
+  sut:
+    build:
+      context: ${BUILD_CONTEXT}
+      dockerfile: ${DOCKERFILE_PATH}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - .env
+    ports:
+      - "8080"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -sf http://localhost:8080/ || exit 1
+      interval: 5s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    labels:
+      - jwt-signing-config=HS256:${NC_JWT_SECRET}
